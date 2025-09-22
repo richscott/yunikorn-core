@@ -186,6 +186,7 @@ func (sn *Node) GetOccupiedResource() *resources.Resource {
 func (sn *Node) UpdateAllocatedResource(delta *resources.Resource) {
 	sn.Lock()
 	defer sn.Unlock()
+	log.Log(log.SchedNode).Info("UpdateAllocatedResource() ", zap.String("delta", delta.String()))
 	sn.allocatedResource.AddTo(delta)
 	sn.allocatedResource.Prune()
 	sn.refreshAvailableResource()
@@ -195,6 +196,7 @@ func (sn *Node) SetOccupiedResource(occupiedResource *resources.Resource) {
 	defer sn.notifyListeners()
 	sn.Lock()
 	defer sn.Unlock()
+	log.Log(log.SchedNode).Info("SetOccupiedResource() ", zap.String("occupiedResource", occupiedResource.String()))
 	if resources.Equals(sn.occupiedResource, occupiedResource) {
 		log.Log(log.SchedNode).Debug("skip updating occupiedResource, not changed")
 		return
@@ -339,13 +341,17 @@ func (sn *Node) RemoveAllocation(allocationKey string) *Allocation {
 // A nil Allocation makes no changes. Preempted resources must have been released already.
 // Do a sanity check to make sure it still fits in the node and nothing has changed
 func (sn *Node) TryAddAllocation(alloc *Allocation) bool {
-	return sn.addAllocationInternal(alloc, false)
+	tryAlloc := sn.addAllocationInternal(alloc, false)
+	log.Log(log.SchedNode).Info("TryAddAllocation()", zap.Bool("tryAlloc", tryAlloc),
+		zap.String("alloc", alloc.String()))
+	return tryAlloc
 }
 
 // AddAllocation adds the allocation to the node. Used resources will increase available will decrease.
 // A nil Allocation makes no changes. Preempted resources must have been released already.
 // Do a sanity check to make sure it still fits in the node and nothing has changed
 func (sn *Node) AddAllocation(alloc *Allocation) {
+	log.Log(log.SchedNode).Info("AddAllocation()", zap.String("alloc", alloc.String()))
 	_ = sn.addAllocationInternal(alloc, true)
 }
 

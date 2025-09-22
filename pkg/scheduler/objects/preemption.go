@@ -20,6 +20,7 @@ package objects
 
 import (
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -512,8 +513,11 @@ func (p *Preemptor) calculateAdditionalVictims(nodeVictims []*Allocation) ([]*Al
 	// At last, did the ask queue usage under or equals guaranteed quota?
 	finalRemainingRes := askQueue.GetRemainingGuaranteedResource()
 	if finalRemainingRes != nil && resources.StrictlyGreaterThanOrEquals(finalRemainingRes, resources.Zero) {
+		log.Log(log.SchedPreemption).Info("calculateAdditionalVictims(): ask queue usage <= guaranteed quota ",
+			zap.Int("len(victims)", len(victims)))
 		return victims, true
 	}
+	log.Log(log.SchedPreemption).Info("calculateAdditionalVictims(): ask queue usage >= guaranteed quota, returning nil, false ")
 	return nil, false
 }
 
@@ -549,6 +553,11 @@ func (p *Preemptor) tryNodes() (string, []*Allocation, bool) {
 	}
 	// call predicates to evaluate each node
 	result := p.checkPreemptionPredicates(predicateChecks, victimsByNode)
+	if result == nil {
+		log.Log(log.SchedPreemption).Info("tryNodes(): checkPreemptionPredicates() returned nil result")
+	} else {
+		log.Log(log.SchedPreemption).Info("tryNodes()", zap.Stringer("result", result))
+	}
 	if result != nil && result.success {
 		return result.nodeID, result.victims, true
 	}
@@ -558,6 +567,7 @@ func (p *Preemptor) tryNodes() (string, []*Allocation, bool) {
 func (p *Preemptor) TryPreemption() (*AllocationResult, bool) {
 	// validate that sufficient capacity can be freed
 	if !p.checkPreemptionQueueGuarantees() {
+		log.Log(log.SchedPreemption).Info("TryPreemption(): checkPreemptionQueueGuarantees() returned false (not possible to free enough resources to fit the given ask)")
 		p.ask.LogAllocationFailure(common.PreemptionDoesNotGuarantee, true)
 		return nil, false
 	}
@@ -615,6 +625,9 @@ func (p *Preemptor) TryPreemption() (*AllocationResult, bool) {
 	}
 
 	if p.ask.GetAllocatedResource().StrictlyGreaterThanOnlyExisting(victimsTotalResource) {
+		log.Log(log.SchedPreemption).Info("TryPreemption(): shortfall in total victims resource, will not preempt",
+			zap.Int("length of ask resources = %d", len(p.ask.GetAllocatedResource().Resources)),
+			zap.Int("length of victims total resources = %d", len(victimsTotalResource.Resources)))
 		// there is shortfall, so preemption doesn't help
 		p.ask.LogAllocationFailure(common.PreemptionShortfall, true)
 		return nil, false
@@ -664,6 +677,26 @@ type predicateCheckResult struct {
 	success       bool
 	index         int
 	victims       []*Allocation
+}
+
+func (p predicateCheckResult) String() string {
+	pBld := strings.Builder{}
+	pBld.WriteString("allocationKey: ")
+	pBld.WriteString(p.allocationKey)
+	pBld.WriteString("  nodeId: ")
+	pBld.WriteString(p.nodeID)
+	pBld.WriteString("  success: ")
+	if p.success {
+		pBld.WriteString("true")
+	} else {
+		pBld.WriteString("false")
+	}
+	pBld.WriteString("  index: ")
+	pBld.WriteString(strconv.Itoa(p.index))
+	pBld.WriteString("  size(victims): ")
+	pBld.WriteString(strconv.Itoa(len(p.victims)))
+
+	return pBld.String()
 }
 
 func (pcr *predicateCheckResult) betterThan(other *predicateCheckResult, allocationsByNode map[string][]*Allocation) bool {
@@ -849,16 +882,26 @@ func (qps *QueuePreemptionSnapshot) GetRemainingGuaranteedResource() *resources.
 // GetGuaranteedResource computes the current guaranteed resources considering parent guaranteed
 func (qps *QueuePreemptionSnapshot) GetGuaranteedResource() *resources.Resource {
 	if qps == nil {
+		log.Log(log.SchedPreemption).
+			Info("GetGuaranteedResource(): queue preemption snapshot is nil, returning new resource")
 		return resources.NewResource()
 	}
+	log.Log(log.SchedPreemption).Info("GetGuaranteedResource()",
+		zap.String("parent guaranteed resource", qps.Parent.GetGuaranteedResource().String()),
+		zap.String("queue preemption snapshot guaranteed", qps.GuaranteedResource.String()))
 	return resources.ComponentWiseMin(qps.Parent.GetGuaranteedResource(), qps.GuaranteedResource)
 }
 
 // GetMaxResource computes the current max resources considering parent max
 func (qps *QueuePreemptionSnapshot) GetMaxResource() *resources.Resource {
 	if qps == nil {
+		log.Log(log.SchedPreemption).
+			Info("GetMaxResource(): queue preemption snapshot is nil, returning new resource")
 		return resources.NewResource()
 	}
+	log.Log(log.SchedPreemption).Info("GetMaxResource()",
+		zap.String("parent max resource", qps.Parent.GetMaxResource().String()),
+		zap.String("queue preemption snapshot max", qps.MaxResource.String()))
 	return resources.ComponentWiseMin(qps.Parent.GetMaxResource(), qps.MaxResource)
 }
 
